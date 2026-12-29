@@ -405,7 +405,7 @@ export function AngleStudioApp({
             </div>
             <div className="min-w-0">
               <h1 className="text-sm font-black tracking-tight truncate">
-                アングル加工スタジオ
+                仙敷アングル加工
               </h1>
               <p className="text-[11px] text-[var(--fg-muted)] truncate">
                 マルチワーカー MW-50 準拠 / ダイレクト図面入力・階層フォルダ案件管理

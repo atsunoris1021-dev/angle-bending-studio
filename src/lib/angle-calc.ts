@@ -337,7 +337,7 @@ export function buildWorkOrderText(
   const spec = findAngleSpec(angleSize, calc.constant.t);
   const meta = SHAPE_META[calc.shape];
   const lines = [
-    `【アングル曲げ加工指示書 / MW-50準拠】`,
+    `【仙敷アングル加工 加工指示書 / MW-50準拠】`,
     `部品名: ${name}`,
     `形状: ${meta.name} (${meta.sub})${calc.shape === "ro" ? ` / 合わせ目: ${SEAM_SIDE_LABELS[calc.seamSide]}` : ""}`,
     `鋼材: L-${spec.label}t (R=${calc.constant.R}, α=${calc.constant.alpha}, β=${calc.constant.beta})`,

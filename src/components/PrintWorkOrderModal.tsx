@@ -74,7 +74,7 @@ export function PrintWorkOrderModal({
             <div className="flex items-start justify-between border-b-2 border-slate-900 pb-2.5">
               <div>
                 <div className="text-[11px] font-bold tracking-widest text-slate-500">
-                  ANGLE PROCESSING WORK ORDER // マルチワーカー MW-50 準拠
+                  仙敷アングル加工 // マルチワーカー MW-50 準拠
                 </div>
                 <h2 className="text-xl font-black mt-0.5">{draft.name || "無題の図面"}</h2>
                 <div className="text-xs text-slate-600 mt-0.5">案件フォルダ: {folderName}</div>
