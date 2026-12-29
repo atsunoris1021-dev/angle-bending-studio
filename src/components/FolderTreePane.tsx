@@ -9,11 +9,11 @@ import {
   FolderPlus,
   Layers,
   Pencil,
-  Trash2,
   Check,
   X,
 } from "lucide-react";
 import { calculateAngle, findAngleSpec } from "@/lib/angle-calc";
+import { SwipeToDeleteRow } from "@/components/SwipeToDeleteRow";
 import type { DrawingRow, FolderRow } from "@/types/database";
 
 interface FolderTreePaneProps {
@@ -55,6 +55,7 @@ export function FolderTreePane({
   const [newFolderName, setNewFolderName] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
+  const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const childrenMap = useMemo(() => {
@@ -150,119 +151,112 @@ export function FolderTreePane({
 
       return (
         <div key={folder.id}>
-          <div
-            style={{ paddingLeft: `${8 + depth * 16}px` }}
-            onClick={() => onSelectFolder(folder.id)}
-            className={`group flex items-center gap-1.5 pr-2 py-1.5 rounded-lg text-xs cursor-pointer border transition ${
-              isSelected
-                ? "bg-[var(--primary)]/12 border-[var(--primary)] text-[var(--fg)] font-semibold"
-                : "border-transparent hover:bg-[var(--surface-muted)] text-[var(--fg)]"
-            }`}
+          <SwipeToDeleteRow
+            id={`dfolder-${folder.id}`}
+            isOpen={openSwipeId === `dfolder-${folder.id}`}
+            onOpenChange={setOpenSwipeId}
+            confirmMessage={`フォルダ「${folder.name}」と配下のサブフォルダ・図面を削除しますか？`}
+            onDelete={() => onDeleteFolder(folder.id)}
+            roundedClass="rounded-lg"
           >
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (hasKids) setCollapsed((prev) => ({ ...prev, [folder.id]: !prev[folder.id] }));
-              }}
-              className={`w-4 h-4 flex items-center justify-center rounded text-[var(--fg-muted)] ${
-                hasKids ? "hover:bg-black/10" : "opacity-25 pointer-events-none"
+            <div
+              style={{ paddingLeft: `${8 + depth * 16}px` }}
+              onClick={() => onSelectFolder(folder.id)}
+              className={`group flex items-center gap-1.5 pr-2 py-1.5 rounded-lg text-xs cursor-pointer border transition ${
+                isSelected
+                  ? "bg-[var(--primary)]/12 border-[var(--primary)] text-[var(--fg)] font-semibold"
+                  : "border-transparent hover:bg-[var(--surface-muted)] text-[var(--fg)]"
               }`}
-              aria-label="折りたたみ切替"
             >
-              {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (hasKids) setCollapsed((prev) => ({ ...prev, [folder.id]: !prev[folder.id] }));
+                }}
+                className={`w-4 h-4 flex items-center justify-center rounded text-[var(--fg-muted)] ${
+                  hasKids ? "hover:bg-black/10" : "opacity-25 pointer-events-none"
+                }`}
+                aria-label="折りたたみ切替"
+              >
+                {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
 
-            {isSelected ? (
-              <FolderOpen className="w-4 h-4 shrink-0" style={{ color: folder.color || "var(--primary)" }} />
-            ) : (
-              <Folder className="w-4 h-4 shrink-0" style={{ color: folder.color || "var(--primary)" }} />
-            )}
+              {isSelected ? (
+                <FolderOpen className="w-4 h-4 shrink-0" style={{ color: folder.color || "var(--primary)" }} />
+              ) : (
+                <Folder className="w-4 h-4 shrink-0" style={{ color: folder.color || "var(--primary)" }} />
+              )}
 
-            {editingId === folder.id ? (
-              <div className="flex-1 flex items-center gap-1 min-w-0" onClick={(e) => e.stopPropagation()}>
-                <input
-                  value={editingName}
-                  onChange={(e) => setEditingName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleRenameSubmit(folder.id);
-                    if (e.key === "Escape") setEditingId(null);
-                  }}
-                  autoFocus
-                  className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--primary)] text-xs focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleRenameSubmit(folder.id)}
-                  className="p-0.5 text-emerald-600 hover:bg-emerald-500/10 rounded"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditingId(null)}
-                  className="p-0.5 text-[var(--fg-muted)] hover:bg-black/10 rounded"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="flex-1 min-w-0">
-                  <div className="truncate leading-tight">{folder.name}</div>
-                  <div className="mono-num text-[10px] text-[var(--fg-muted)] leading-tight mt-0.5">
-                    {scopedCount}件 ・ {Math.round(scopedLen).toLocaleString()}mm
+              {editingId === folder.id ? (
+                <div className="flex-1 flex items-center gap-1 min-w-0" onClick={(e) => e.stopPropagation()}>
+                  <input
+                    value={editingName}
+                    onChange={(e) => setEditingName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleRenameSubmit(folder.id);
+                      if (e.key === "Escape") setEditingId(null);
+                    }}
+                    autoFocus
+                    className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--primary)] text-xs focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRenameSubmit(folder.id)}
+                    className="p-0.5 text-emerald-600 hover:bg-emerald-500/10 rounded"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(null)}
+                    className="p-0.5 text-[var(--fg-muted)] hover:bg-black/10 rounded"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex-1 min-w-0">
+                    <div className="truncate leading-tight">{folder.name}</div>
+                    <div className="mono-num text-[10px] text-[var(--fg-muted)] leading-tight mt-0.5">
+                      {scopedCount}件 ・ {Math.round(scopedLen).toLocaleString()}mm
+                    </div>
                   </div>
-                </div>
 
-                {/* Hover actions */}
-                <div
-                  className="hidden group-hover:flex items-center gap-0.5 shrink-0"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCreatingParentId(folder.id);
-                      setNewFolderName("");
-                      setCollapsed((prev) => ({ ...prev, [folder.id]: false }));
-                    }}
-                    title="サブフォルダを追加"
-                    className="p-1 rounded hover:bg-[var(--primary)]/15 text-[var(--fg-muted)] hover:text-[var(--primary)]"
+                  {/* Hover actions (Delete is now via left-swipe) */}
+                  <div
+                    className="hidden group-hover:flex items-center gap-0.5 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <FolderPlus className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingId(folder.id);
-                      setEditingName(folder.name);
-                    }}
-                    title="名前を変更"
-                    className="p-1 rounded hover:bg-black/10 text-[var(--fg-muted)] hover:text-[var(--fg)]"
-                  >
-                    <Pencil className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `フォルダ「${folder.name}」と配下のサブフォルダ・図面を削除しますか？`
-                        )
-                      ) {
-                        void onDeleteFolder(folder.id);
-                      }
-                    }}
-                    title="フォルダを削除"
-                    className="p-1 rounded hover:bg-red-500/15 text-[var(--fg-muted)] hover:text-[var(--danger)]"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreatingParentId(folder.id);
+                        setNewFolderName("");
+                        setCollapsed((prev) => ({ ...prev, [folder.id]: false }));
+                      }}
+                      title="サブフォルダを追加"
+                      className="p-1 rounded hover:bg-[var(--primary)]/15 text-[var(--fg-muted)] hover:text-[var(--primary)]"
+                    >
+                      <FolderPlus className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(folder.id);
+                        setEditingName(folder.name);
+                      }}
+                      title="名前を変更"
+                      className="p-1 rounded hover:bg-black/10 text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </SwipeToDeleteRow>
 
           {/* Inline subfolder creation form */}
           {creatingParentId === folder.id && (
@@ -371,7 +365,12 @@ export function FolderTreePane({
           </span>
         </button>
 
-        <div className="pt-1 space-y-0.5">{renderNodes(null, 0)}</div>
+        <div className="pt-1 space-y-0.5">
+          <div className="px-2 pb-0.5 text-[10px] text-[var(--fg-muted)] text-right">
+            ← 左スライドで削除
+          </div>
+          {renderNodes(null, 0)}
+        </div>
       </div>
 
       {/* Bottom Case Aggregation Summary */}

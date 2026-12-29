@@ -17,7 +17,6 @@ import {
   RefreshCw,
   Save,
   Search,
-  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -38,6 +37,7 @@ import {
   UnfoldedNotchSVG,
 } from "@/components/AngleDiagrams";
 import { getDescendantIds } from "@/components/FolderTreePane";
+import { SwipeToDeleteRow } from "@/components/SwipeToDeleteRow";
 import type {
   DrawingDraft,
   DrawingRow,
@@ -118,6 +118,8 @@ export function MobileSheetApp({
   const sheetDragStartY = useRef<number | null>(null);
 
   const [sheet, setSheet] = useState<SheetState>("closed");
+  const [sheetTab, setSheetTab] = useState<"files" | "folders">("files");
+  const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
   const [keypadKey, setKeypadKey] = useState<DimKey | null>(null);
   const [keypadBuf, setKeypadBuf] = useState("");
   const [keypadFresh, setKeypadFresh] = useState(true);
@@ -883,47 +885,97 @@ export function MobileSheetApp({
             {/* Sheet Body (Visible in mid & full states) */}
             {sheet !== "closed" && (
               <div className="flex-1 flex flex-col min-h-0 overflow-hidden border-t border-[var(--border)]">
-                {/* Folder Pills + Add Folder */}
-                <div className="px-3.5 pt-2.5 pb-1.5 flex items-center gap-1.5 overflow-x-auto thin-scroll shrink-0">
+                {/* Sheet Sub-Tabs: 保存ファイル vs 階層フォルダ */}
+                <div className="px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0">
+                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] flex-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSheetTab("files");
+                        setOpenSwipeId(null);
+                      }}
+                      className={`py-1.5 rounded-lg text-xs font-bold transition ${
+                        sheetTab === "files"
+                          ? "bg-[var(--primary)] text-white shadow-xs"
+                          : "text-[var(--fg-muted)]"
+                      }`}
+                    >
+                      保存ファイル ({filteredDrawings.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSheetTab("folders");
+                        setOpenSwipeId(null);
+                      }}
+                      className={`py-1.5 rounded-lg text-xs font-bold transition ${
+                        sheetTab === "folders"
+                          ? "bg-[var(--primary)] text-white shadow-xs"
+                          : "text-[var(--fg-muted)]"
+                      }`}
+                    >
+                      階層フォルダ ({folders.length})
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => onSelectFolder(null)}
-                    className={`px-2.5 py-1 rounded-full text-xs font-bold border shrink-0 ${
-                      selectedFolderId === null
-                        ? "bg-[var(--primary)] text-white border-[var(--primary)]"
-                        : "bg-[var(--surface-muted)] border-[var(--border)]"
-                    }`}
+                    onClick={() => {
+                      if (sheetTab === "folders") {
+                        setSheet("full");
+                        setCreatingParentId(null);
+                        setNewFolderName("");
+                      } else {
+                        onNewDrawing();
+                        setSheet("closed");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--primary)] text-white text-xs font-bold shrink-0"
                   >
-                    全て ({drawings.length})
+                    {sheetTab === "folders" ? (
+                      <>
+                        <FolderPlus className="w-3.5 h-3.5" />
+                        新規
+                      </>
+                    ) : (
+                      <>
+                        <FilePlus2 className="w-3.5 h-3.5" />
+                        新規
+                      </>
+                    )}
                   </button>
-                  {orderedFolders.map(({ folder, depth }) => (
+                </div>
+
+                {/* Quick Folder Filter Pills (when viewing Files tab) */}
+                {sheetTab === "files" && (
+                  <div className="px-3.5 pb-1.5 flex items-center gap-1.5 overflow-x-auto thin-scroll shrink-0">
                     <button
-                      key={folder.id}
                       type="button"
-                      onClick={() => onSelectFolder(folder.id)}
+                      onClick={() => onSelectFolder(null)}
                       className={`px-2.5 py-1 rounded-full text-xs font-bold border shrink-0 ${
-                        selectedFolderId === folder.id
+                        selectedFolderId === null
                           ? "bg-[var(--primary)] text-white border-[var(--primary)]"
                           : "bg-[var(--surface-muted)] border-[var(--border)]"
                       }`}
                     >
-                      {depth > 0 ? "└ " : "📁 "}
-                      {folder.name}
+                      全て ({drawings.length})
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSheet("full");
-                      setCreatingParentId(selectedFolderId);
-                      setNewFolderName("");
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border border-dashed border-[var(--primary)] text-[var(--primary)] shrink-0"
-                  >
-                    <FolderPlus className="w-3.5 h-3.5" />
-                    フォルダ
-                  </button>
-                </div>
+                    {orderedFolders.map(({ folder, depth }) => (
+                      <button
+                        key={folder.id}
+                        type="button"
+                        onClick={() => onSelectFolder(folder.id)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-bold border shrink-0 ${
+                          selectedFolderId === folder.id
+                            ? "bg-[var(--primary)] text-white border-[var(--primary)]"
+                            : "bg-[var(--surface-muted)] border-[var(--border)]"
+                        }`}
+                      >
+                        {depth > 0 ? "└ " : "📁 "}
+                        {folder.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {/* New Folder Inline Form */}
                 {creatingParentId !== undefined && (
@@ -960,7 +1012,7 @@ export function MobileSheetApp({
                 )}
 
                 {/* Case Aggregation Bar */}
-                <div className="mx-3.5 mb-2 px-3 py-2 rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] mono-num text-xs shrink-0">
+                <div className="mx-3.5 mb-1.5 px-3 py-2 rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] mono-num text-xs shrink-0">
                   <div className="flex items-center justify-between">
                     <span className="text-[var(--fg-muted)]">
                       総切断長: <strong className="text-[var(--primary)]">{(folderSummary.totalMm / 1000).toFixed(2)} m</strong> ({folderSummary.pieces}本)
@@ -980,157 +1032,201 @@ export function MobileSheetApp({
                   )}
                 </div>
 
-                {/* Search + Shape Filter + New Drawing (Full view) */}
-                {sheet === "full" && (
-                  <div className="px-3.5 pb-2 space-y-1.5 shrink-0">
-                    <div className="flex items-center gap-1.5">
-                      <div className="relative flex-1">
-                        <Search className="w-3.5 h-3.5 text-[var(--fg-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={searchQuery}
-                          onChange={(e) => onSearchChange(e.target.value)}
-                          placeholder="図面名・寸法を検索..."
-                          className="w-full pl-8 pr-2.5 py-1.5 rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] text-xs focus:outline-none focus:border-[var(--primary)]"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onNewDrawing();
-                          setSheet("closed");
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--primary)] text-white text-xs font-bold shrink-0"
-                      >
-                        <FilePlus2 className="w-3.5 h-3.5" />
-                        新規
-                      </button>
+                {/* Search + Shape Filter (Files tab in Full view) */}
+                {sheetTab === "files" && sheet === "full" && (
+                  <div className="px-3.5 pb-1.5 space-y-1.5 shrink-0">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[var(--fg-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => onSearchChange(e.target.value)}
+                        placeholder="図面名・寸法を検索..."
+                        className="w-full pl-8 pr-2.5 py-1.5 rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] text-xs focus:outline-none focus:border-[var(--primary)]"
+                      />
                     </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] flex-1">
-                        {(["all", "ro", "ko", "l"] as const).map((k) => (
-                          <button
-                            key={k}
-                            type="button"
-                            onClick={() => onShapeFilterChange(k)}
-                            className={`py-1 rounded-md text-[11px] font-bold ${
-                              shapeFilter === k
-                                ? "bg-[var(--primary)] text-white"
-                                : "text-[var(--fg-muted)]"
-                            }`}
-                          >
-                            {k === "all" ? "全て" : SHAPE_META[k].name}
-                          </button>
-                        ))}
-                      </div>
-                      {selectedFolderId && (
+                    <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)]">
+                      {(["all", "ro", "ko", "l"] as const).map((k) => (
                         <button
+                          key={k}
                           type="button"
-                          onClick={() => {
-                            const target = folderMap.get(selectedFolderId);
-                            if (
-                              target &&
-                              window.confirm(
-                                `フォルダ「${target.name}」と中の図面を削除しますか？`
-                              )
-                            ) {
-                              void onDeleteFolder(selectedFolderId);
-                            }
-                          }}
-                          className="px-2 py-1 rounded-lg border border-red-500/30 text-[var(--danger)] text-[11px] font-bold shrink-0"
+                          onClick={() => onShapeFilterChange(k)}
+                          className={`py-1 rounded-md text-[11px] font-bold ${
+                            shapeFilter === k
+                              ? "bg-[var(--primary)] text-white"
+                              : "text-[var(--fg-muted)]"
+                          }`}
                         >
-                          フォルダ削除
+                          {k === "all" ? "全て" : SHAPE_META[k].name}
                         </button>
-                      )}
+                      ))}
                     </div>
                   </div>
                 )}
 
-                {/* Saved Drawings Scrollable List */}
-                <div className="flex-1 px-3.5 pb-4 space-y-2 overflow-y-auto thin-scroll min-h-0">
-                  {filteredDrawings.length === 0 ? (
-                    <div className="p-6 text-center rounded-2xl border border-dashed border-[var(--border)] text-xs text-[var(--fg-muted)]">
-                      保存された図面がありません
-                    </div>
-                  ) : (
-                    filteredDrawings.map((item) => {
-                      const c = calculateAngle(item);
-                      const active = item.id === draft.id;
-                      return (
-                        <div
-                          key={item.id}
-                          onClick={() => {
-                            onSelectDrawing(item);
-                            setSheet("closed");
-                          }}
-                          className={`p-2.5 rounded-2xl border transition ${
-                            active
-                              ? "border-[var(--primary)] bg-[var(--primary)]/8"
-                              : "border-[var(--border)] bg-[var(--surface-muted)]/60"
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-11 h-8 rounded-lg bg-[var(--surface)] border border-[var(--border)] p-0.5 shrink-0">
-                              <DrawingThumbSVG item={item} />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="text-xs font-bold truncate">{item.name}</div>
-                              <div className="mono-num text-[11px] text-[var(--fg-muted)]">
-                                {SHAPE_META[item.shape].name} {item.thickness}t
-                                {item.shape === "ro" ? `・${SEAM_SIDE_LABELS[item.seam_side]}` : ""} ×{item.quantity}本
-                              </div>
-                            </div>
-                            <div className="mono-num text-xs font-black text-[var(--primary)] shrink-0">
-                              L={fmtNum(c.totalL)}
-                            </div>
-                          </div>
-
-                          {sheet === "full" && (
-                            <div
-                              className="mt-2 pt-1.5 border-t border-[var(--border)] flex items-center gap-1.5"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <select
-                                aria-label="フォルダ移動"
-                                value={item.folder_id}
-                                onChange={(e) => void onMoveDrawing(item.id, e.target.value)}
-                                className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px]"
-                              >
-                                {orderedFolders.map(({ folder, depth }) => (
-                                  <option key={folder.id} value={folder.id}>
-                                    移動: {depth > 0 ? "└ " : ""}
-                                    {folder.name}
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                onClick={() => void onDuplicateDrawing(item)}
-                                className="p-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg-muted)]"
-                                aria-label="複製"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (window.confirm(`図面「${item.name}」を削除しますか？`)) {
-                                    void onDeleteDrawing(item);
-                                  }
-                                }}
-                                className="p-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--danger)]"
-                                aria-label="削除"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
+                {/* Swipe-to-delete hint */}
+                <div className="px-4 pb-1 flex items-center justify-between text-[10px] text-[var(--fg-muted)] shrink-0">
+                  <span>
+                    {sheetTab === "files"
+                      ? "タップで図面を開く"
+                      : "タップでフォルダを開く"}
+                  </span>
+                  <span>← 左にスライドで削除</span>
                 </div>
+
+                {/* Scrollable Body: Files OR Folders (Both Swipe-to-Delete!) */}
+                {sheetTab === "files" ? (
+                  <div className="flex-1 px-3.5 pb-4 space-y-2 overflow-y-auto thin-scroll min-h-0">
+                    {filteredDrawings.length === 0 ? (
+                      <div className="p-6 text-center rounded-2xl border border-dashed border-[var(--border)] text-xs text-[var(--fg-muted)]">
+                        保存されたファイルがありません
+                      </div>
+                    ) : (
+                      filteredDrawings.map((item) => {
+                        const c = calculateAngle(item);
+                        const active = item.id === draft.id;
+                        return (
+                          <SwipeToDeleteRow
+                            key={item.id}
+                            id={`mfile-${item.id}`}
+                            isOpen={openSwipeId === `mfile-${item.id}`}
+                            onOpenChange={setOpenSwipeId}
+                            confirmMessage={`ファイル「${item.name}」を削除しますか？`}
+                            onDelete={() => onDeleteDrawing(item)}
+                            roundedClass="rounded-2xl"
+                          >
+                            <div
+                              onClick={() => {
+                                onSelectDrawing(item);
+                                setSheet("closed");
+                              }}
+                              className={`p-2.5 rounded-2xl border transition ${
+                                active
+                                  ? "border-[var(--primary)] bg-[var(--primary)]/8"
+                                  : "border-[var(--border)] bg-[var(--surface-muted)]/60"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-11 h-8 rounded-lg bg-[var(--surface)] border border-[var(--border)] p-0.5 shrink-0">
+                                  <DrawingThumbSVG item={item} />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="text-xs font-bold truncate">{item.name}</div>
+                                  <div className="mono-num text-[11px] text-[var(--fg-muted)]">
+                                    {SHAPE_META[item.shape].name} {item.thickness}t
+                                    {item.shape === "ro" ? `・${SEAM_SIDE_LABELS[item.seam_side]}` : ""} ×{item.quantity}本
+                                  </div>
+                                </div>
+                                <div className="mono-num text-xs font-black text-[var(--primary)] shrink-0">
+                                  L={fmtNum(c.totalL)}
+                                </div>
+                              </div>
+
+                              {sheet === "full" && (
+                                <div
+                                  className="mt-2 pt-1.5 border-t border-[var(--border)] flex items-center gap-1.5"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <select
+                                    aria-label="フォルダ移動"
+                                    value={item.folder_id}
+                                    onChange={(e) => void onMoveDrawing(item.id, e.target.value)}
+                                    className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px]"
+                                  >
+                                    {orderedFolders.map(({ folder, depth }) => (
+                                      <option key={folder.id} value={folder.id}>
+                                        移動: {depth > 0 ? "└ " : ""}
+                                        {folder.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => void onDuplicateDrawing(item)}
+                                    className="p-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--fg-muted)]"
+                                    aria-label="複製"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </SwipeToDeleteRow>
+                        );
+                      })
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex-1 px-3.5 pb-4 space-y-2 overflow-y-auto thin-scroll min-h-0">
+                    {orderedFolders.length === 0 ? (
+                      <div className="p-6 text-center rounded-2xl border border-dashed border-[var(--border)] text-xs text-[var(--fg-muted)]">
+                        フォルダがありません。「新規」から作成できます。
+                      </div>
+                    ) : (
+                      orderedFolders.map(({ folder, depth }) => {
+                        const scopeIds = getDescendantIds(folders, folder.id);
+                        const scoped = drawings.filter((d) => scopeIds.has(d.folder_id));
+                        const totalLen = scoped.reduce(
+                          (acc, d) => acc + calculateAngle(d).totalL * Math.max(1, d.quantity || 1),
+                          0
+                        );
+                        const isSelected = selectedFolderId === folder.id;
+                        return (
+                          <div key={folder.id} style={{ paddingLeft: `${depth * 14}px` }}>
+                            <SwipeToDeleteRow
+                              id={`mfolder-${folder.id}`}
+                              isOpen={openSwipeId === `mfolder-${folder.id}`}
+                              onOpenChange={setOpenSwipeId}
+                              confirmMessage={`フォルダ「${folder.name}」と配下のサブフォルダ・図面を削除しますか？`}
+                              onDelete={() => onDeleteFolder(folder.id)}
+                              roundedClass="rounded-2xl"
+                            >
+                              <div
+                                onClick={() => {
+                                  onSelectFolder(folder.id);
+                                  setSheetTab("files");
+                                }}
+                                className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2 transition ${
+                                  isSelected
+                                    ? "border-[var(--primary)] bg-[var(--primary)]/8"
+                                    : "border-[var(--border)] bg-[var(--surface-muted)]/60"
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <Folder
+                                    className="w-4 h-4 shrink-0"
+                                    style={{ color: folder.color || "var(--primary)" }}
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold truncate">{folder.name}</div>
+                                    <div className="mono-num text-[11px] text-[var(--fg-muted)]">
+                                      {scoped.length}件 ・ {Math.round(totalLen).toLocaleString()}mm
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSheet("full");
+                                    setCreatingParentId(folder.id);
+                                    setNewFolderName("");
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-bold text-[var(--primary)] shrink-0"
+                                  title="サブフォルダを追加"
+                                >
+                                  <FolderPlus className="w-3.5 h-3.5" />
+                                  子フォルダ
+                                </button>
+                              </div>
+                            </SwipeToDeleteRow>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </section>
