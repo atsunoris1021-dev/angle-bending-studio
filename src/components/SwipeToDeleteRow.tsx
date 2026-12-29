@@ -45,7 +45,7 @@ export function SwipeToDeleteRow({
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
     const target = e.target as HTMLElement;
-    if (target.closest("input, select, textarea")) return;
+    if (target.closest("input, select, textarea, [data-swipe-toggle]")) return;
 
     startXRef.current = e.clientX;
     startYRef.current = e.clientY;

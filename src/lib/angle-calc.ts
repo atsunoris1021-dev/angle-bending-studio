@@ -1,4 +1,62 @@
-import type { SeamSide, ShapeType, Thickness } from "@/types/database";
+import type { DrawingDraft, SeamSide, ShapeType, Thickness } from "@/types/database";
+
+export type DimField = "dim_a" | "dim_b" | "dim_c" | "dim_d";
+
+export function getDimRange(
+  shape: ShapeType,
+  seamSide: SeamSide,
+  dimA: number,
+  dimB: number,
+  key: DimField
+): { min: number; max: number } {
+  if (shape === "ro") {
+    if (key === "dim_a" || key === "dim_b") {
+      return { min: 40, max: 5000 };
+    }
+    const isVert = seamSide === "left" || seamSide === "right";
+    const seamTotal = Math.max(40, isVert ? dimB : dimA);
+    return { min: 10, max: Math.max(10, seamTotal - 10) };
+  }
+  return { min: 20, max: 5000 };
+}
+
+export function switchShapePreservingDims(
+  prev: DrawingDraft,
+  nextShape: ShapeType
+): { next: DrawingDraft; note: string } {
+  if (prev.shape === nextShape) return { next: prev, note: "" };
+  const shapeName = SHAPE_META[nextShape].name;
+  if (nextShape === "l") {
+    const a = Math.max(20, prev.dim_a);
+    const b = Math.max(20, prev.dim_b);
+    return {
+      next: { ...prev, shape: "l", dim_a: a, dim_b: b },
+      note: `${shapeName}へ切替（A=${fmtNum(a)}・B=${fmtNum(b)}を引き継ぎ）`,
+    };
+  }
+  if (nextShape === "ko") {
+    const a = Math.max(20, prev.dim_a);
+    const b = Math.max(20, prev.dim_b);
+    const c = prev.shape === "l" ? a : Math.max(20, prev.dim_c || a);
+    return {
+      next: { ...prev, shape: "ko", dim_a: a, dim_b: b, dim_c: c },
+      note: `${shapeName}へ切替（A=${fmtNum(a)}・B=${fmtNum(b)}・C=${fmtNum(c)}を引き継ぎ）`,
+    };
+  }
+  const a = Math.max(40, prev.dim_a);
+  const b = Math.max(40, prev.dim_b);
+  const side: SeamSide = prev.seam_side || "left";
+  const seamTotal = side === "left" || side === "right" ? b : a;
+  let c = prev.dim_c;
+  if (!Number.isFinite(c) || c < 10 || c > seamTotal - 10) {
+    c = Math.max(10, Math.min(seamTotal - 10, Math.round(seamTotal / 3 / 10) * 10 || 10));
+  }
+  const d = Math.max(10, seamTotal - c);
+  return {
+    next: { ...prev, shape: "ro", dim_a: a, dim_b: b, dim_c: c, dim_d: d, seam_side: side },
+    note: `${shapeName}へ切替（A=${fmtNum(a)}・B=${fmtNum(b)}を引き継ぎ／C=${fmtNum(c)}・D=${fmtNum(d)}）`,
+  };
+}
 
 export interface BendConstant {
   t: Thickness;

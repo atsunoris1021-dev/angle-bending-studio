@@ -16,11 +16,14 @@ import {
   buildWorkOrderText,
   findAngleSpec,
   fmtNum,
+  getDimRange,
   SEAM_SIDE_LABELS,
   SHAPE_META,
+  switchShapePreservingDims,
   TABLE_1,
   THICKNESS_LIST,
   type CalcResult,
+  type DimField,
 } from "@/lib/angle-calc";
 import {
   computeShapeGeom,
@@ -65,6 +68,7 @@ export function DirectDiagramEditor({
   const [dimMode, setDimMode] = useState<"both" | "cum">("both");
   const [showFormula, setShowFormula] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [editingDim, setEditingDim] = useState<{ key: DimField; text: string } | null>(null);
 
   const angleSpec = useMemo(
     () => findAngleSpec(draft.angle_size, draft.thickness),
@@ -78,23 +82,10 @@ export function DirectDiagramEditor({
     (calc.A < angleSpec.minS || calc.B < angleSpec.minS);
 
   const handleShapeChange = (shape: ShapeType) => {
-    onChangeDraft((prev) => {
-      if (shape === "ro") {
-        return {
-          ...prev,
-          shape,
-          dim_a: 400,
-          dim_b: 300,
-          dim_c: 100,
-          dim_d: 200,
-          seam_side: prev.seam_side || "left",
-        };
-      }
-      if (shape === "ko") {
-        return { ...prev, shape, dim_a: 200, dim_b: 400, dim_c: 200 };
-      }
-      return { ...prev, shape, dim_a: 300, dim_b: 400 };
-    });
+    if (draft.shape === shape) return;
+    const { next, note } = switchShapePreservingDims(draft, shape);
+    onChangeDraft(() => next);
+    if (note) onNotify(note);
   };
 
   const handleAngleSizeChange = (sizeId: string) => {
@@ -105,6 +96,9 @@ export function DirectDiagramEditor({
       angle_size: spec.id,
       thickness: spec.thickness,
     }));
+    onNotify(
+      `鋼材を L-${spec.label}t に変更（最小S:${spec.minS}mm ／ 全長計算は板厚${spec.thickness}tで算出）`
+    );
   };
 
   const handleThicknessChange = (t: Thickness) => {
@@ -119,10 +113,7 @@ export function DirectDiagramEditor({
     }));
   };
 
-  const handleDimChange = (key: "dim_a" | "dim_b" | "dim_c" | "dim_d", raw: string) => {
-    const parsed = Number(raw);
-    if (Number.isNaN(parsed)) return;
-    const val = Math.max(10, Math.min(5000, parsed));
+  const applyValidDim = (key: DimField, val: number) => {
     onChangeDraft((prev) => {
       const next = { ...prev, [key]: val };
       if (prev.shape === "ro") {
@@ -144,6 +135,44 @@ export function DirectDiagramEditor({
       }
       return next;
     });
+  };
+
+  const handleDimInputChange = (key: DimField, raw: string) => {
+    setEditingDim({ key, text: raw });
+    if (raw.trim() === "") return;
+    const parsed = Number(raw);
+    if (Number.isNaN(parsed)) return;
+    const { min, max } = getDimRange(
+      draft.shape,
+      draft.seam_side,
+      draft.dim_a,
+      draft.dim_b,
+      key
+    );
+    if (parsed >= min && parsed <= max) {
+      applyValidDim(key, parsed);
+    }
+  };
+
+  const commitDimInput = (key: DimField, raw: string) => {
+    setEditingDim(null);
+    const trimmed = raw.trim();
+    const parsed = Number(trimmed);
+    const { min, max } = getDimRange(
+      draft.shape,
+      draft.seam_side,
+      draft.dim_a,
+      draft.dim_b,
+      key
+    );
+    if (trimmed === "" || Number.isNaN(parsed) || parsed < min || parsed > max) {
+      const label = key.replace("dim_", "").toUpperCase();
+      onNotify(
+        `寸法${label}に「${trimmed || "空欄"}」は入力できません（入力可能範囲: ${fmtNum(min)}〜${fmtNum(max)} mm）`
+      );
+      return;
+    }
+    applyValidDim(key, parsed);
   };
 
   const handleSeamSideChange = (side: SeamSide) => {
@@ -277,34 +306,39 @@ export function DirectDiagramEditor({
     );
   }
 
-  // Seam handle & alternative edge switcher positions
+  // Seam handle & alternative edge switcher positions (clamped away from corner bend badges)
   let handlePos = { x: geom.seamX, y: geom.seamY };
   const edgeBtns: Array<{ side: SeamSide; x: number; y: number }> = [];
   if (draft.shape === "ro") {
     const { x0, y0, rw, rh, seamX, seamY } = geom;
+    const clampY = (y: number) =>
+      Math.max(y0 + 32, Math.min(y0 + rh - 32, y));
+    const clampX = (x: number) =>
+      Math.max(x0 + 58, Math.min(x0 + rw - 58, x));
+
     if (calc.seamSide === "left") {
-      handlePos = { x: seamX + 44, y: seamY };
+      handlePos = { x: x0 + Math.min(rw * 0.36, 68), y: clampY(seamY) };
       edgeBtns.push(
         { side: "top", x: x0 + rw * 0.2, y: y0 - 18 },
         { side: "right", x: x0 + rw + 50, y: y0 + rh * 0.16 },
         { side: "bottom", x: x0 + rw / 2, y: y0 + rh + 20 }
       );
     } else if (calc.seamSide === "right") {
-      handlePos = { x: seamX - 44, y: seamY };
+      handlePos = { x: x0 + rw - Math.min(rw * 0.36, 68), y: clampY(seamY) };
       edgeBtns.push(
         { side: "left", x: x0 - 50, y: y0 + rh * 0.16 },
         { side: "top", x: x0 + rw * 0.2, y: y0 - 18 },
         { side: "bottom", x: x0 + rw / 2, y: y0 + rh + 20 }
       );
     } else if (calc.seamSide === "top") {
-      handlePos = { x: seamX, y: seamY + 26 };
+      handlePos = { x: clampX(seamX), y: y0 + 32 };
       edgeBtns.push(
         { side: "left", x: x0 - 50, y: y0 + rh / 2 },
         { side: "right", x: x0 + rw + 50, y: y0 + rh * 0.16 },
         { side: "bottom", x: x0 + rw * 0.2, y: y0 + rh + 20 }
       );
     } else {
-      handlePos = { x: seamX, y: seamY - 26 };
+      handlePos = { x: clampX(seamX), y: y0 + rh - 32 };
       edgeBtns.push(
         { side: "left", x: x0 - 50, y: y0 + rh / 2 },
         { side: "top", x: x0 + rw * 0.2, y: y0 - 18 },
@@ -361,11 +395,15 @@ export function DirectDiagramEditor({
             <span className="text-[var(--fg-muted)]">本</span>
           </label>
 
-          {isDirty && (
+          {isDirty ? (
             <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[11px] font-bold">
               未保存
             </span>
-          )}
+          ) : draft.id ? (
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold">
+              保存済
+            </span>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -492,7 +530,7 @@ export function DirectDiagramEditor({
               <div className="flex-1 min-w-[260px] flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--primary)]/40 bg-[var(--primary)]/8 text-xs font-medium">
                 <Info className="w-4 h-4 text-[var(--primary)] shrink-0" />
                 <span>
-                  厚板（t={draft.thickness}mm）：Vノッチのポンチを「ポンチノッチ特」へ交換すると曲げがきれいに仕上がります。
+                  厚板（t={draft.thickness}mm）：VノッチのポンチをMW-50別売刃物「ポンチノッチ特」へ交換すると曲げがきれいに仕上がります。
                 </span>
               </div>
             )}
@@ -548,8 +586,16 @@ export function DirectDiagramEditor({
                   </span>
                   <input
                     type="number"
-                    value={b.value}
-                    onChange={(e) => handleDimChange(b.key, e.target.value)}
+                    value={editingDim?.key === b.key ? editingDim.text : b.value}
+                    onFocus={() => setEditingDim({ key: b.key, text: String(b.value) })}
+                    onChange={(e) => handleDimInputChange(b.key, e.target.value)}
+                    onBlur={(e) => commitDimInput(b.key, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        commitDimInput(b.key, (e.target as HTMLInputElement).value);
+                        (e.target as HTMLInputElement).blur();
+                      }
+                    }}
                     className="no-spin mono-num w-14 text-right text-xs font-black bg-transparent focus:outline-none"
                   />
                   <span className="text-[10px] text-[var(--fg-muted)]">mm</span>
@@ -565,7 +611,7 @@ export function DirectDiagramEditor({
                     aria-valuenow={calc.C}
                     style={pct(handlePos.x, handlePos.y, 46, 16)}
                     onPointerDown={startSeamDrag}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--danger)] text-white text-[11px] font-extrabold shadow-md cursor-grab active:cursor-grabbing select-none touch-none whitespace-nowrap"
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--danger)]/90 backdrop-blur-[1px] text-white text-[11px] font-extrabold shadow-md cursor-grab active:cursor-grabbing select-none touch-none whitespace-nowrap"
                     title="ドラッグで合わせ目位置を移動（Shift押下で1mm刻み）"
                   >
                     <span>{calc.isVertSeam ? "↕" : "↔"} 合わせ目</span>
@@ -636,9 +682,12 @@ export function DirectDiagramEditor({
               calc={calc}
               dimMode={dimMode}
               width={680}
-              height={136}
               idPrefix="mainuf"
             />
+          </div>
+
+          <div className="text-[11px] text-[var(--fg-muted)]">
+            ※全長・ノッチ位置は板厚（t={draft.thickness}mm）の定数で算出。アングル材サイズ（L-{angleSpec.label}t）は最小S寸法判定・材料集計・加工指示書に反映されます。
           </div>
 
           {/* Expandable Formula & Table 1 Verification */}

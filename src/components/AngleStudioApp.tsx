@@ -109,13 +109,17 @@ export function AngleStudioApp({
       if (dRes.error) throw dRes.error;
       setFolders((fRes.data ?? []) as FolderRow[]);
       setDrawings((dRes.data ?? []) as DrawingRow[]);
-      notify("Supabase から最新データを同期しました");
+      notify(
+        isDirty
+          ? "一覧を最新に読み込みました（※編集中の図面は「保存」で登録されます）"
+          : "クラウドから最新の一覧を読み込みました"
+      );
     } catch (err) {
-      notify(err instanceof Error ? err.message : "同期エラーが発生しました", true);
+      notify(err instanceof Error ? err.message : "読み込みエラーが発生しました", true);
     } finally {
       setSyncing(false);
     }
-  }, [notify]);
+  }, [isDirty, notify]);
 
   const handleChangeDraft = useCallback(
     (updater: (prev: DrawingDraft) => DrawingDraft) => {
@@ -423,10 +427,10 @@ export function AngleStudioApp({
               onClick={() => void refreshFromDb()}
               disabled={syncing}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold transition cursor-pointer"
-              title="Supabaseから再読み込み"
+              title="クラウドから最新のフォルダ・図面一覧を再読み込み（編集中の保存は「保存する」ボタン）"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-              <span>同期</span>
+              <span>最新読込</span>
             </button>
           </div>
         </header>
@@ -488,7 +492,9 @@ export function AngleStudioApp({
 
       {toast && (
         <div
-          className={`fixed bottom-16 lg:bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl text-xs font-bold shadow-lg whitespace-nowrap ${
+          role="status"
+          aria-live="polite"
+          className={`fixed top-14 lg:top-auto lg:bottom-4 left-1/2 -translate-x-1/2 z-[60] pointer-events-none max-w-[92vw] px-4 py-2 rounded-xl text-xs font-bold shadow-xl text-center ${
             toast.isError
               ? "bg-red-600 text-white"
               : "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900"

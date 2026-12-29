@@ -78,8 +78,9 @@ body {
   #print-work-order-sheet {
     position: fixed;
     inset: 0;
-    width: 100%;
-    height: auto;
+    width: 100% !important;
+    height: auto !important;
+    transform: none !important;
     margin: 0;
     padding: 12mm;
     background: #ffffff !important;

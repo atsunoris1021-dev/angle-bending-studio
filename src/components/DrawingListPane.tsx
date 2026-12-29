@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Copy, FilePlus2, Search } from "lucide-react";
+import { Copy, FilePlus2, MoreVertical, Search } from "lucide-react";
 import {
   calculateAngle,
   fmtNum,
@@ -124,7 +124,7 @@ export function DrawingListPane({
 
       <div className="px-3 pt-1.5 flex items-center justify-between text-[10px] text-[var(--fg-muted)]">
         <span>クリックで図面を開く</span>
-        <span>← 左スライドで削除</span>
+        <span>← 左スライド / ⋮ で削除</span>
       </div>
 
       {/* Saved Drawings List */}
@@ -213,6 +213,20 @@ export function DrawingListPane({
                       className="p-1 rounded hover:bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--primary)] cursor-pointer"
                     >
                       <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      data-swipe-toggle="true"
+                      onClick={() =>
+                        setOpenSwipeId((cur) =>
+                          cur === `dfile-${item.id}` ? null : `dfile-${item.id}`
+                        )
+                      }
+                      title="削除ボタンを表示"
+                      aria-label="削除メニュー"
+                      className="p-1 rounded hover:bg-red-500/10 text-[var(--fg-muted)] hover:text-red-500 cursor-pointer"
+                    >
+                      <MoreVertical className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>

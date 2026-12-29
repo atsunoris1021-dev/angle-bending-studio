@@ -8,6 +8,7 @@ import {
   FolderOpen,
   FolderPlus,
   Layers,
+  MoreVertical,
   Pencil,
   Check,
   X,
@@ -224,9 +225,9 @@ export function FolderTreePane({
                     </div>
                   </div>
 
-                  {/* Hover actions (Delete is now via left-swipe) */}
+                  {/* Hover actions + ⋮ menu to reveal delete */}
                   <div
-                    className="hidden group-hover:flex items-center gap-0.5 shrink-0"
+                    className="flex items-center gap-0.5 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
@@ -237,7 +238,7 @@ export function FolderTreePane({
                         setCollapsed((prev) => ({ ...prev, [folder.id]: false }));
                       }}
                       title="サブフォルダを追加"
-                      className="p-1 rounded hover:bg-[var(--primary)]/15 text-[var(--fg-muted)] hover:text-[var(--primary)]"
+                      className="hidden group-hover:inline-flex p-1 rounded hover:bg-[var(--primary)]/15 text-[var(--fg-muted)] hover:text-[var(--primary)]"
                     >
                       <FolderPlus className="w-3.5 h-3.5" />
                     </button>
@@ -248,9 +249,23 @@ export function FolderTreePane({
                         setEditingName(folder.name);
                       }}
                       title="名前を変更"
-                      className="p-1 rounded hover:bg-black/10 text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      className="hidden group-hover:inline-flex p-1 rounded hover:bg-black/10 text-[var(--fg-muted)] hover:text-[var(--fg)]"
                     >
                       <Pencil className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      data-swipe-toggle="true"
+                      onClick={() =>
+                        setOpenSwipeId((cur) =>
+                          cur === `dfolder-${folder.id}` ? null : `dfolder-${folder.id}`
+                        )
+                      }
+                      title="削除ボタンを表示"
+                      aria-label="削除メニュー"
+                      className="p-1 rounded hover:bg-red-500/10 text-[var(--fg-muted)] hover:text-red-500 cursor-pointer"
+                    >
+                      <MoreVertical className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </>
@@ -367,7 +382,7 @@ export function FolderTreePane({
 
         <div className="pt-1 space-y-0.5">
           <div className="px-2 pb-0.5 text-[10px] text-[var(--fg-muted)] text-right">
-            ← 左スライドで削除
+            ← 左スライド または ⋮ で削除
           </div>
           {renderNodes(null, 0)}
         </div>

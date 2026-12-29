@@ -13,6 +13,7 @@ import {
   Folder,
   FolderPlus,
   Info,
+  MoreVertical,
   Printer,
   RefreshCw,
   Save,
@@ -25,10 +26,13 @@ import {
   calculateAngle,
   findAngleSpec,
   fmtNum,
+  getDimRange,
   SEAM_SIDE_LABELS,
   SHAPE_META,
+  switchShapePreservingDims,
   THICKNESS_LIST,
   type CalcResult,
+  type DimField,
 } from "@/lib/angle-calc";
 import {
   computeShapeGeom,
@@ -47,7 +51,7 @@ import type {
   Thickness,
 } from "@/types/database";
 
-type DimKey = "dim_a" | "dim_b" | "dim_c" | "dim_d";
+type DimKey = DimField;
 type SheetState = "closed" | "mid" | "full";
 
 interface MobileSheetAppProps {
@@ -123,6 +127,7 @@ export function MobileSheetApp({
   const [keypadKey, setKeypadKey] = useState<DimKey | null>(null);
   const [keypadBuf, setKeypadBuf] = useState("");
   const [keypadFresh, setKeypadFresh] = useState(true);
+  const [keypadError, setKeypadError] = useState<string | null>(null);
   const [dimMode, setDimMode] = useState<"both" | "cum">("both");
   const [showFormulas, setShowFormulas] = useState(false);
   const [creatingParentId, setCreatingParentId] = useState<string | null | undefined>(undefined);
@@ -191,7 +196,14 @@ export function MobileSheetApp({
   }, [drawings, folders, selectedFolderId]);
 
   const applyDimValue = (key: DimKey, val: number) => {
-    const clamped = Math.max(10, Math.min(5000, val));
+    const { min, max } = getDimRange(
+      draft.shape,
+      draft.seam_side,
+      draft.dim_a,
+      draft.dim_b,
+      key
+    );
+    const clamped = Math.max(min, Math.min(max, val));
     onChangeDraft((prev) => {
       const next = { ...prev, [key]: clamped };
       if (prev.shape === "ro") {
@@ -220,26 +232,59 @@ export function MobileSheetApp({
     setKeypadKey(key);
     setKeypadBuf(fmtNum(draft[key]));
     setKeypadFresh(true);
+    setKeypadError(null);
   };
+
+  const keypadRange = useMemo(() => {
+    if (!keypadKey) return { min: 10, max: 5000 };
+    return getDimRange(
+      draft.shape,
+      draft.seam_side,
+      draft.dim_a,
+      draft.dim_b,
+      keypadKey
+    );
+  }, [draft.dim_a, draft.dim_b, draft.seam_side, draft.shape, keypadKey]);
 
   const handleKeypadPress = (action: string) => {
     if (!keypadKey) return;
+    const { min, max } = keypadRange;
+
     if (action === "done") {
-      const num = Number(keypadBuf);
-      if (!Number.isNaN(num) && num >= 10) applyDimValue(keypadKey, num);
+      const trimmed = keypadBuf.trim();
+      const num = Number(trimmed);
+      if (trimmed === "" || Number.isNaN(num) || num < min || num > max) {
+        const displayVal = trimmed === "" ? "空欄" : trimmed;
+        setKeypadError(
+          `「${displayVal}」は入力できません（入力可能範囲: ${fmtNum(min)}〜${fmtNum(max)} mm）`
+        );
+        return;
+      }
+      setKeypadError(null);
+      applyDimValue(keypadKey, num);
       setKeypadKey(null);
       return;
     }
     if (action === "cancel") {
+      setKeypadError(null);
       setKeypadKey(null);
       return;
     }
+    setKeypadError(null);
     if (action === "-10" || action === "+10") {
       const delta = action === "+10" ? 10 : -10;
-      const next = Math.max(10, Math.min(5000, (Number(keypadBuf) || 0) + delta));
-      setKeypadBuf(String(next));
+      const rawNext = (Number(keypadBuf) || 0) + delta;
+      if (rawNext < min || rawNext > max) {
+        const clamped = Math.max(min, Math.min(max, rawNext));
+        setKeypadBuf(String(clamped));
+        setKeypadFresh(false);
+        setKeypadError(`入力可能範囲は ${fmtNum(min)}〜${fmtNum(max)} mm です`);
+        applyDimValue(keypadKey, clamped);
+        return;
+      }
+      setKeypadBuf(String(rawNext));
       setKeypadFresh(false);
-      applyDimValue(keypadKey, next);
+      applyDimValue(keypadKey, rawNext);
       return;
     }
     if (action === "back") {
@@ -247,7 +292,9 @@ export function MobileSheetApp({
       setKeypadBuf(nextStr || "0");
       setKeypadFresh(false);
       const n = Number(nextStr);
-      if (!Number.isNaN(n) && n >= 10) applyDimValue(keypadKey, n);
+      if (nextStr !== "" && !Number.isNaN(n) && n >= min && n <= max) {
+        applyDimValue(keypadKey, n);
+      }
       return;
     }
     // Digit or "00"
@@ -256,20 +303,18 @@ export function MobileSheetApp({
     setKeypadBuf(nextStr || "0");
     setKeypadFresh(false);
     const n = Number(nextStr);
-    if (!Number.isNaN(n) && n >= 10) applyDimValue(keypadKey, n);
+    if (!Number.isNaN(n) && n >= min && n <= max) {
+      applyDimValue(keypadKey, n);
+    }
   };
 
   const handleShapeChange = (shape: ShapeType) => {
+    if (draft.shape === shape) return;
     setKeypadKey(null);
-    onChangeDraft((prev) => {
-      if (shape === "ro") {
-        return { ...prev, shape, dim_a: 400, dim_b: 300, dim_c: 100, dim_d: 200, seam_side: prev.seam_side || "left" };
-      }
-      if (shape === "ko") {
-        return { ...prev, shape, dim_a: 200, dim_b: 400, dim_c: 200 };
-      }
-      return { ...prev, shape, dim_a: 300, dim_b: 400 };
-    });
+    setKeypadError(null);
+    const { next, note } = switchShapePreservingDims(draft, shape);
+    onChangeDraft(() => next);
+    if (note) onNotify(note);
   };
 
   const handleThicknessChange = (t: Thickness) => {
@@ -378,6 +423,11 @@ export function MobileSheetApp({
 
   if (draft.shape === "ro") {
     const { x0, y0, rw, rh, seamX, seamY } = geom;
+    const clampY = (y: number) =>
+      Math.max(y0 + 30, Math.min(y0 + rh - 30, y));
+    const clampX = (x: number) =>
+      Math.max(x0 + 52, Math.min(x0 + rw - 52, x));
+
     if (calc.seamSide === "left") {
       dimPills.push(
         { key: "dim_a", label: "A", value: draft.dim_a, x: x0 + rw / 2, y: y0 - 18 },
@@ -385,7 +435,7 @@ export function MobileSheetApp({
         { key: "dim_d", label: "D", value: draft.dim_d, x: x0 - 36, y: y0 + (seamY - y0) / 2, seam: true },
         { key: "dim_c", label: "C", value: draft.dim_c, x: x0 - 36, y: seamY + (y0 + rh - seamY) / 2, seam: true }
       );
-      handlePos = { x: seamX + 36, y: seamY };
+      handlePos = { x: x0 + Math.min(rw * 0.44, 58), y: clampY(seamY) };
       edgeBtns.push(
         { side: "top", x: x0 + rw * 0.18, y: y0 - 16 },
         { side: "right", x: x0 + rw + 34, y: y0 + 16 },
@@ -398,7 +448,7 @@ export function MobileSheetApp({
         { key: "dim_c", label: "C", value: draft.dim_c, x: x0 + rw + 36, y: y0 + (seamY - y0) / 2, seam: true },
         { key: "dim_d", label: "D", value: draft.dim_d, x: x0 + rw + 36, y: seamY + (y0 + rh - seamY) / 2, seam: true }
       );
-      handlePos = { x: seamX - 36, y: seamY };
+      handlePos = { x: x0 + rw - Math.min(rw * 0.44, 58), y: clampY(seamY) };
       edgeBtns.push(
         { side: "left", x: x0 - 34, y: y0 + 16 },
         { side: "top", x: x0 + rw * 0.18, y: y0 - 16 },
@@ -411,7 +461,7 @@ export function MobileSheetApp({
         { key: "dim_c", label: "C", value: draft.dim_c, x: x0 + (seamX - x0) / 2, y: y0 - 18, seam: true },
         { key: "dim_d", label: "D", value: draft.dim_d, x: seamX + (x0 + rw - seamX) / 2, y: y0 - 18, seam: true }
       );
-      handlePos = { x: seamX, y: seamY + 22 };
+      handlePos = { x: clampX(seamX), y: y0 + 30 };
       edgeBtns.push(
         { side: "left", x: x0 - 34, y: y0 + rh / 2 },
         { side: "right", x: x0 + rw + 34, y: y0 + 16 },
@@ -424,7 +474,7 @@ export function MobileSheetApp({
         { key: "dim_d", label: "D", value: draft.dim_d, x: x0 + (seamX - x0) / 2, y: y0 + rh + 18, seam: true },
         { key: "dim_c", label: "C", value: draft.dim_c, x: seamX + (x0 + rw - seamX) / 2, y: y0 + rh + 18, seam: true }
       );
-      handlePos = { x: seamX, y: seamY - 22 };
+      handlePos = { x: clampX(seamX), y: y0 + rh - 30 };
       edgeBtns.push(
         { side: "left", x: x0 - 34, y: y0 + rh / 2 },
         { side: "top", x: x0 + rw * 0.18, y: y0 - 16 },
@@ -504,7 +554,8 @@ export function MobileSheetApp({
             onClick={() => void onRefresh()}
             disabled={syncing}
             className="p-2 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)]"
-            aria-label="Supabase同期"
+            aria-label="最新一覧を再読み込み"
+            title="クラウドから最新一覧を再読み込み（編集中の保存は下の保存ボタン）"
           >
             <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
           </button>
@@ -512,39 +563,49 @@ export function MobileSheetApp({
       </header>
 
       {/* Steel Size & Thickness Strip */}
-      <div className="px-3 py-1.5 border-b border-[var(--border)] bg-[var(--surface)]/90 flex items-center justify-between gap-2 shrink-0">
-        <select
-          aria-label="アングル材サイズ"
-          value={angleSpec.id}
-          onChange={(e) => {
-            const sp = ANGLE_SIZES.find((a) => a.id === e.target.value);
-            if (!sp) return;
-            onChangeDraft((prev) => ({ ...prev, angle_size: sp.id, thickness: sp.thickness }));
-          }}
-          className="px-2 py-1 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] mono-num text-xs font-bold shrink-0"
-        >
-          {ANGLE_SIZES.map((a) => (
-            <option key={a.id} value={a.id}>
-              L-{a.label}t
-            </option>
-          ))}
-        </select>
-
-        <div className="flex items-center gap-1 overflow-x-auto thin-scroll">
-          {THICKNESS_LIST.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => handleThicknessChange(t)}
-              className={`px-2 py-1 rounded-md mono-num text-xs font-bold border shrink-0 ${
-                draft.thickness === t
-                  ? "bg-[var(--primary)] text-white border-[var(--primary)]"
-                  : "bg-[var(--surface-muted)] border-[var(--border)]"
-              }`}
+      <div className="px-3 py-1.5 border-b border-[var(--border)] bg-[var(--surface)]/90 space-y-1 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <select
+              aria-label="アングル材サイズ"
+              value={angleSpec.id}
+              onChange={(e) => {
+                const sp = ANGLE_SIZES.find((a) => a.id === e.target.value);
+                if (!sp) return;
+                onChangeDraft((prev) => ({ ...prev, angle_size: sp.id, thickness: sp.thickness }));
+                onNotify(
+                  `鋼材を L-${sp.label}t に変更（最小S:${sp.minS}mm ／ 全長計算は板厚${sp.thickness}tで算出）`
+                );
+              }}
+              className="px-2 py-1 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] mono-num text-xs font-bold shrink-0"
             >
-              {t}t
-            </button>
-          ))}
+              {ANGLE_SIZES.map((a) => (
+                <option key={a.id} value={a.id}>
+                  L-{a.label}t
+                </option>
+              ))}
+            </select>
+            <span className="mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--fg-muted)] whitespace-nowrap">
+              最小S:{angleSpec.minS}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 overflow-x-auto thin-scroll">
+            {THICKNESS_LIST.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => handleThicknessChange(t)}
+                className={`px-2 py-1 rounded-md mono-num text-xs font-bold border shrink-0 ${
+                  draft.thickness === t
+                    ? "bg-[var(--primary)] text-white border-[var(--primary)]"
+                    : "bg-[var(--surface-muted)] border-[var(--border)]"
+                }`}
+              >
+                {t}t
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -560,8 +621,26 @@ export function MobileSheetApp({
               placeholder="図面名を入力..."
               className="w-full bg-transparent text-sm font-black truncate focus:outline-none focus:underline"
             />
-            <div className="flex items-center gap-2 text-[11px] text-[var(--fg-muted)] mt-0.5">
-              <span className="truncate">📁 {activeFolderLabel}</span>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--fg-muted)] mt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setKeypadKey(null);
+                  setSheetTab("folders");
+                  setSheet("mid");
+                }}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold max-w-[165px] transition active:scale-95 ${
+                  folderMap.has(draft.folder_id)
+                    ? "bg-[var(--surface)] border-[var(--border)] text-[var(--fg)]"
+                    : "bg-amber-500/12 border-amber-500/60 text-amber-700 dark:text-amber-300"
+                }`}
+              >
+                <Folder className="w-3 h-3 text-[var(--primary)] shrink-0" />
+                <span className="truncate">
+                  {folderMap.has(draft.folder_id) ? activeFolderLabel : "フォルダを選択"}
+                </span>
+                <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
+              </button>
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] mono-num font-bold text-[var(--fg)]">
                 <button
                   type="button"
@@ -583,11 +662,21 @@ export function MobileSheetApp({
                   ＋
                 </button>
               </span>
-              {isDirty && (
-                <span className="px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold text-[10px]">
+              {isDirty ? (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void onSave(false)}
+                  className="px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 font-bold text-[10px]"
+                  title="タップしてクラウドへ保存"
+                >
                   未保存
+                </button>
+              ) : draft.id ? (
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">
+                  保存済
                 </span>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -614,7 +703,7 @@ export function MobileSheetApp({
         {draft.thickness >= 6 && (
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[var(--primary)]/40 bg-[var(--primary)]/8 text-[11px]">
             <Info className="w-3.5 h-3.5 text-[var(--primary)] shrink-0" />
-            <span>厚板 {draft.thickness}t：ポンチノッチ特の使用推奨</span>
+            <span>厚板 {draft.thickness}t：MW-50別売刃物「ポンチノッチ特」の使用推奨</span>
           </div>
         )}
 
@@ -675,9 +764,9 @@ export function MobileSheetApp({
                   role="slider"
                   aria-label="合わせ目位置ドラッグ"
                   aria-valuenow={calc.C}
-                  style={pct(handlePos.x, handlePos.y, 40, 14)}
+                  style={pct(handlePos.x, handlePos.y, 44, 16)}
                   onPointerDown={startSeamDrag}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 z-20 px-2.5 py-1 rounded-full bg-[var(--danger)] text-white text-[10px] font-extrabold shadow-md touch-none select-none whitespace-nowrap"
+                  className="absolute -translate-x-1/2 -translate-y-1/2 z-20 px-2.5 py-1 rounded-full bg-[var(--danger)]/90 backdrop-blur-[1px] text-white text-[10px] font-extrabold shadow-md touch-none select-none whitespace-nowrap"
                 >
                   {calc.isVertSeam ? "↕" : "↔"} 合わせ目
                 </div>
@@ -720,8 +809,12 @@ export function MobileSheetApp({
             </div>
           </div>
 
-          <div className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] p-2">
-            <UnfoldedNotchSVG calc={calc} dimMode={dimMode} width={356} height={116} idPrefix="muf" />
+          <div className="rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] p-1.5">
+            <UnfoldedNotchSVG calc={calc} dimMode={dimMode} width={460} idPrefix="muf" />
+          </div>
+
+          <div className="text-[10px] text-[var(--fg-muted)] leading-snug px-0.5">
+            ※全長・ノッチ位置は板厚({draft.thickness}t)の定数で計算。アングルサイズ(L-{angleSpec.label}t)は最小S判定・材料集計・指示書に反映されます。
           </div>
 
           {showFormulas && (
@@ -750,23 +843,34 @@ export function MobileSheetApp({
           ==================================================================== */}
       {keypadKey ? (
         <div className="fixed inset-x-0 bottom-0 z-40 bg-[var(--surface)] border-t-2 border-[var(--primary)] rounded-t-3xl px-4 pt-3 pb-3 shadow-2xl safe-bottom">
-          <div className="flex items-center justify-between mb-2.5">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-[var(--primary)] text-white text-xs font-black">
+          <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="px-2 py-0.5 rounded-md bg-[var(--primary)] text-white text-xs font-black shrink-0">
                 寸法 {DIM_LABELS[keypadKey]}
               </span>
               <span className="mono-num text-xl font-black">
                 {keypadBuf} <span className="text-xs font-normal text-[var(--fg-muted)]">mm</span>
               </span>
+              <span className="mono-num text-[10px] text-[var(--fg-muted)] truncate">
+                ({fmtNum(keypadRange.min)}〜{fmtNum(keypadRange.max)}mm)
+              </span>
             </div>
             <button
               type="button"
               onClick={() => handleKeypadPress("cancel")}
-              className="p-1.5 rounded-full bg-[var(--surface-muted)] text-[var(--fg-muted)]"
+              className="p-1.5 rounded-full bg-[var(--surface-muted)] text-[var(--fg-muted)] shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
+          {keypadError && (
+            <div
+              role="alert"
+              className="mb-2 px-2.5 py-1.5 rounded-lg bg-red-500/12 border border-red-500/40 text-red-600 dark:text-red-400 text-[11px] font-bold"
+            >
+              {keypadError}
+            </div>
+          )}
 
           <div className="grid grid-cols-4 gap-2 mono-num">
             {["7", "8", "9", "-10", "4", "5", "6", "+10", "1", "2", "3", "back"].map((k) => (
@@ -1069,9 +1173,9 @@ export function MobileSheetApp({
                   <span>
                     {sheetTab === "files"
                       ? "タップで図面を開く"
-                      : "タップでフォルダを開く"}
+                      : "タップで選択・保存先に指定"}
                   </span>
-                  <span>← 左にスライドで削除</span>
+                  <span>← 左スライド または ⋮ で削除</span>
                 </div>
 
                 {/* Scrollable Body: Files OR Folders (Both Swipe-to-Delete!) */}
@@ -1120,6 +1224,20 @@ export function MobileSheetApp({
                                 <div className="mono-num text-xs font-black text-[var(--primary)] shrink-0">
                                   L={fmtNum(c.totalL)}
                                 </div>
+                                <button
+                                  type="button"
+                                  data-swipe-toggle="true"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setOpenSwipeId((cur) =>
+                                      cur === `mfile-${item.id}` ? null : `mfile-${item.id}`
+                                    );
+                                  }}
+                                  className="p-1.5 -mr-1 rounded-lg text-[var(--fg-muted)] hover:text-red-500 active:bg-red-500/10 shrink-0"
+                                  aria-label="削除メニューを開く"
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
                               </div>
 
                               {sheet === "full" && (
@@ -1184,6 +1302,9 @@ export function MobileSheetApp({
                               <div
                                 onClick={() => {
                                   onSelectFolder(folder.id);
+                                  if (!draft.folder_id || !draft.id) {
+                                    onChangeDraft((prev) => ({ ...prev, folder_id: folder.id }));
+                                  }
                                   setSheetTab("files");
                                 }}
                                 className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2 transition ${
@@ -1205,20 +1326,38 @@ export function MobileSheetApp({
                                   </div>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSheet("full");
-                                    setCreatingParentId(folder.id);
-                                    setNewFolderName("");
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-bold text-[var(--primary)] shrink-0"
-                                  title="サブフォルダを追加"
-                                >
-                                  <FolderPlus className="w-3.5 h-3.5" />
-                                  子フォルダ
-                                </button>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSheet("full");
+                                      setCreatingParentId(folder.id);
+                                      setNewFolderName("");
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-bold text-[var(--primary)]"
+                                    title="サブフォルダを追加"
+                                  >
+                                    <FolderPlus className="w-3.5 h-3.5" />
+                                    子フォルダ
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-swipe-toggle="true"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setOpenSwipeId((cur) =>
+                                        cur === `mfolder-${folder.id}`
+                                          ? null
+                                          : `mfolder-${folder.id}`
+                                      );
+                                    }}
+                                    className="p-1.5 -mr-1 rounded-lg text-[var(--fg-muted)] hover:text-red-500 active:bg-red-500/10"
+                                    aria-label="削除メニューを開く"
+                                  >
+                                    <MoreVertical className="w-4 h-4" />
+                                  </button>
+                                </div>
                               </div>
                             </SwipeToDeleteRow>
                           </div>

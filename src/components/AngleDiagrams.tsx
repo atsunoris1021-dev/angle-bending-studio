@@ -410,23 +410,62 @@ export function UnfoldedNotchSVG({
   dimMode = "both",
   paper = false,
   width = 660,
-  height = 132,
+  height,
   idPrefix = "uf",
 }: UnfoldedNotchSVGProps) {
-  const leftX = 22;
-  const rightX = width - 22;
-  const barW = rightX - leftX;
+  const effectiveHeight = height ?? (dimMode === "both" ? 150 : 114);
+  const totalText = fmtNum(calc.totalL);
+  const endLabelW = Math.max(36, Math.ceil(totalText.length * 7.5 + 8));
+
+  const leftX = 38;
+  const rightX = width - Math.max(46, Math.ceil(endLabelW / 2 + 16));
+  const barW = Math.max(160, rightX - leftX);
   const barY = 38;
   const barH = 24;
   const flangeH = 7;
 
   const total = Math.max(1, calc.totalL);
+  const notchLabels = calc.notches.map((n) => fmtNum(n.pos));
+  const pillWidths = notchLabels.map((lbl) =>
+    Math.max(44, Math.ceil(lbl.length * 7.4 + 12))
+  );
+
+  // Two-pass non-overlapping solver so notches, pills, and 0 / totalL labels never collide
   const notchXs = calc.notches.map((n) => leftX + (n.pos / total) * barW);
-  const minGap = 48;
-  for (let i = 0; i < notchXs.length; i++) {
-    const minX = i === 0 ? leftX + 34 : notchXs[i - 1] + minGap;
-    const maxX = rightX - 34 - (notchXs.length - 1 - i) * minGap;
-    notchXs[i] = Math.max(minX, Math.min(maxX, notchXs[i]));
+  const nCount = notchXs.length;
+  if (nCount > 0) {
+    const leftClear = Math.max(48, 18 + pillWidths[0] / 2);
+    const rightClear = Math.max(
+      52,
+      Math.ceil(endLabelW / 2 + pillWidths[nCount - 1] / 2 + 10)
+    );
+    const pairGaps: number[] = [];
+    for (let i = 1; i < nCount; i++) {
+      pairGaps.push(Math.ceil((pillWidths[i - 1] + pillWidths[i]) / 2 + 8));
+    }
+
+    const totalMinInternal = pairGaps.reduce((a, b) => a + b, 0);
+    const availableSpan = Math.max(1, rightX - rightClear - (leftX + leftClear));
+
+    if (totalMinInternal > availableSpan && nCount > 1) {
+      const step = availableSpan / (nCount - 1);
+      for (let i = 0; i < nCount; i++) {
+        notchXs[i] = leftX + leftClear + step * i;
+      }
+    } else {
+      // Forward pass
+      notchXs[0] = Math.max(leftX + leftClear, notchXs[0]);
+      for (let i = 1; i < nCount; i++) {
+        notchXs[i] = Math.max(notchXs[i - 1] + pairGaps[i - 1], notchXs[i]);
+      }
+      // Backward pass
+      notchXs[nCount - 1] = Math.min(rightX - rightClear, notchXs[nCount - 1]);
+      for (let i = nCount - 2; i >= 0; i--) {
+        notchXs[i] = Math.min(notchXs[i + 1] - pairGaps[i], notchXs[i]);
+      }
+      // Final safety clamp
+      notchXs[0] = Math.max(leftX + leftClear, notchXs[0]);
+    }
   }
 
   let pathD = `M ${leftX} ${barY}`;
@@ -444,12 +483,16 @@ export function UnfoldedNotchSVG({
   const bgPill = paper ? "#ffffff" : "var(--surface-muted)";
   const errBg = paper ? "#fee2e2" : "color-mix(in srgb, var(--danger) 14%, var(--surface))";
 
-  const segY = barY + barH + 16;
-  const cumY = dimMode === "both" ? segY + 30 : barY + barH + 26;
+  const segY = barY + barH + 13;
+  const cumY = dimMode === "both" ? segY + 59 : barY + barH + 34;
   const bounds = [leftX, ...notchXs, rightX];
 
+  const totalPillText = `全長 L = ${totalText} mm`;
+  const totalPillW = Math.max(136, Math.ceil(totalPillText.length * 9 + 16));
+  const barCenterX = (leftX + rightX) / 2;
+
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto block select-none">
+    <svg viewBox={`0 0 ${width} ${effectiveHeight}`} className="w-full h-auto block select-none">
       <defs>
         <marker id={`${idPrefix}-m`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
           <path d="M0,1 L8,4 L0,7 Z" fill={muted} />
@@ -463,9 +506,9 @@ export function UnfoldedNotchSVG({
       <line x1={leftX} y1={11} x2={leftX} y2={barY - 2} stroke={acc} strokeWidth={1} strokeDasharray="3 2" />
       <line x1={rightX} y1={11} x2={rightX} y2={barY - 2} stroke={acc} strokeWidth={1} strokeDasharray="3 2" />
       <line x1={leftX + 3} y1={16} x2={rightX - 3} y2={16} stroke={acc} strokeWidth={1.5} markerStart={`url(#${idPrefix}-p)`} markerEnd={`url(#${idPrefix}-p)`} />
-      <rect x={width / 2 - 68} y={6} width={136} height={19} rx={4} fill={bgPill} />
-      <text x={width / 2} y={20} textAnchor="middle" fontSize="13" fontWeight="800" fill={acc} className="mono-num">
-        全長 L = {fmtNum(calc.totalL)} mm
+      <rect x={barCenterX - totalPillW / 2} y={6} width={totalPillW} height={19} rx={4} fill={bgPill} />
+      <text x={barCenterX} y={20} textAnchor="middle" fontSize="13" fontWeight="800" fill={acc} className="mono-num">
+        {totalPillText}
       </text>
 
       {/* Angle bar + V notches */}
@@ -477,7 +520,7 @@ export function UnfoldedNotchSVG({
         const nx = notchXs[i];
         return (
           <g key={n.index}>
-            <line x1={nx} y1={barY - 5} x2={nx} y2={cumY - 12} stroke={err} strokeWidth={1.1} strokeDasharray="3 2" />
+            <line x1={nx} y1={barY - 5} x2={nx} y2={cumY - 14} stroke={err} strokeWidth={1.1} strokeDasharray="3 2" />
             <circle cx={nx} cy={barY + 2} r={8} fill={err} />
             <text x={nx} y={barY + 5.5} textAnchor="middle" fontSize="10.5" fontWeight="800" fill="#fff">
               {n.bendOrder}
@@ -486,7 +529,7 @@ export function UnfoldedNotchSVG({
         );
       })}
 
-      {/* Segment lengths */}
+      {/* Segment lengths (2-line key + value so narrow segments never clip or collide) */}
       {dimMode === "both" && (
         <>
           <line x1={leftX} y1={barY + barH + 2} x2={leftX} y2={segY + 6} stroke={muted} strokeWidth={1} />
@@ -498,8 +541,11 @@ export function UnfoldedNotchSVG({
             return (
               <g key={`${seg.key}-${i}`}>
                 <line x1={x1 + 3} y1={segY} x2={x2 - 3} y2={segY} stroke={muted} strokeWidth={1.1} markerStart={`url(#${idPrefix}-m)`} markerEnd={`url(#${idPrefix}-m)`} />
-                <text x={mid} y={segY + 14} textAnchor="middle" fontSize="11.5" fontWeight="700" fill={stroke} className="mono-num">
-                  {seg.key} {fmtNum(seg.val)}
+                <text x={mid} y={segY + 13} textAnchor="middle" fontSize="10.5" fontWeight="700" fill={muted} className="mono-num">
+                  {seg.key}
+                </text>
+                <text x={mid} y={segY + 26} textAnchor="middle" fontSize="11.5" fontWeight="800" fill={stroke} className="mono-num">
+                  {fmtNum(seg.val)}
                 </text>
               </g>
             );
@@ -507,20 +553,24 @@ export function UnfoldedNotchSVG({
         </>
       )}
 
-      {/* Cumulative notch ruler */}
-      <text x={leftX} y={cumY} textAnchor="start" fontSize="11" fontWeight="700" fill={muted} className="mono-num">
+      {/* Cumulative notch ruler baseline + safe inset end labels */}
+      <line x1={leftX} y1={cumY - 14} x2={leftX} y2={cumY - 9} stroke={muted} strokeWidth={1} />
+      <line x1={rightX} y1={cumY - 14} x2={rightX} y2={cumY - 9} stroke={muted} strokeWidth={1} />
+
+      <text x={leftX} y={cumY} textAnchor="middle" fontSize="11.5" fontWeight="800" fill={muted} className="mono-num">
         0
       </text>
-      <text x={rightX} y={cumY} textAnchor="end" fontSize="11" fontWeight="700" fill={muted} className="mono-num">
-        {fmtNum(calc.totalL)}
+      <text x={rightX} y={cumY} textAnchor="middle" fontSize="11.5" fontWeight="800" fill={acc} className="mono-num">
+        {totalText}
       </text>
       {calc.notches.map((n, i) => {
         const nx = notchXs[i];
+        const pw = pillWidths[i];
         return (
           <g key={`cum-${n.index}`}>
-            <rect x={nx - 24} y={cumY - 12} width={48} height={16} rx={4} fill={errBg} stroke={err} strokeWidth={0.9} />
-            <text x={nx} y={cumY} textAnchor="middle" fontSize="11" fontWeight="800" fill={err} className="mono-num">
-              {fmtNum(n.pos)}
+            <rect x={nx - pw / 2} y={cumY - 13} width={pw} height={18} rx={4} fill={errBg} stroke={err} strokeWidth={1} />
+            <text x={nx} y={cumY} textAnchor="middle" fontSize="11.5" fontWeight="800" fill={err} className="mono-num">
+              {notchLabels[i]}
             </text>
           </g>
         );
