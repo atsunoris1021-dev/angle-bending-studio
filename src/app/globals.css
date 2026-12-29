@@ -29,9 +29,19 @@
 html,
 body {
   height: 100%;
+  height: 100dvh;
   background: var(--bg);
   color: var(--fg);
   font-family: "Inter", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, -apple-system, sans-serif;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .mono-num {

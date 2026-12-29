@@ -127,6 +127,7 @@ interface FinishedShapeSVGProps {
   showOuterDimensions?: boolean;
   paper?: boolean;
   idPrefix?: string;
+  pad?: { l: number; r: number; t: number; b: number };
 }
 
 export function FinishedShapeSVG({
@@ -136,10 +137,13 @@ export function FinishedShapeSVG({
   showOuterDimensions = false,
   paper = false,
   idPrefix = "sh",
+  pad: customPad,
 }: FinishedShapeSVGProps) {
-  const pad = showOuterDimensions
-    ? { l: 64, r: 64, t: 38, b: 36 }
-    : { l: 96, r: 96, t: 52, b: 48 };
+  const pad =
+    customPad ??
+    (showOuterDimensions
+      ? { l: 64, r: 64, t: 38, b: 36 }
+      : { l: 96, r: 96, t: 52, b: 48 });
   const g = computeShapeGeom(calc, width, height, pad);
   const flange = 14;
 
